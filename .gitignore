@@ -1,0 +1,63 @@
+# ──────────────────────────────────────────────────────────────────────────
+#  Runtime data & secrets — NEVER commit these
+# ──────────────────────────────────────────────────────────────────────────
+# The whole data/ tree holds the database, cached Instagram sessions, the
+# encryption key, downloaded videos, generated clips and the integrations
+# config (Telegram / shortener / Drive tokens). All machine-local & secret.
+data/
+
+# Belt-and-suspenders: even if data/ is ever un-ignored, these stay out.
+*.db
+*.db-shm
+*.db-wal
+*.pid
+*.key
+secret.key
+integrations.json
+sessions/
+*.session
+*.log
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Local operator scripts (reference a real account; not part of the product)
+# ──────────────────────────────────────────────────────────────────────────
+tools/
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Python
+# ──────────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+ENV/
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Build artifacts (the .exe is built from AnimeReelBot.spec, not committed)
+# ──────────────────────────────────────────────────────────────────────────
+build/
+dist/
+*.exe
+*.spec.bak
+
+# ──────────────────────────────────────────────────────────────────────────
+#  Editor / OS / tooling
+# ──────────────────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini

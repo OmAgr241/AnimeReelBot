@@ -1,0 +1,20 @@
+# Normalize line endings: store as LF in the repo, check out native on Windows.
+* text=auto
+
+# Windows-only scripts must stay CRLF to run correctly.
+*.bat   text eol=crlf
+*.vbs   text eol=crlf
+*.ps1   text eol=crlf
+
+# Treat these as binary (no EOL/diff munging).
+*.ico   binary
+*.ttf   binary
+*.otf   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.exe   binary
+
+# Collapse vendored/build noise in GitHub's language stats & diffs.
+docs/assets/*.svg linguist-documentation

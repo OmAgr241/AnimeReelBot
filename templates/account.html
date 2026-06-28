@@ -1,0 +1,384 @@
+{% extends "base.html" %}
+{% block title %}{{ account.anime_name }} — AnimeReelBot{% endblock %}
+
+{% block body %}
+<div class="app-layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <span class="logo-icon">⚡</span>
+            <h2>AnimeReelBot</h2>
+        </div>
+        <nav class="sidebar-nav">
+            <a href="/dashboard" class="nav-item" id="nav-overview">
+                <span class="nav-icon">📊</span>
+                <span>Overview</span>
+            </a>
+            <div class="nav-section-title">Accounts</div>
+            {% for acc in accounts %}
+            <a href="/account/{{ acc.id }}" class="nav-item {% if acc.id == account.id %}active{% endif %}">
+                <span class="nav-icon">👤</span>
+                <span>{{ acc.anime_name }}</span>
+                <span class="status-dot status-{{ acc.status }}"></span>
+            </a>
+            {% endfor %}
+        </nav>
+        <div class="sidebar-footer">
+            <button class="btn btn-secondary btn-sm" onclick="showAddAccountModal()">
+                + Add Account
+            </button>
+            <a href="/logout" class="nav-item nav-logout">
+                <span class="nav-icon">🚪</span>
+                <span>Logout</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main-content">
+        <header class="content-header">
+            <div>
+                <h1>{{ account.anime_name }}</h1>
+                <span class="header-subtitle">@{{ account.username }}</span>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-sm btn-info" id="btn-test-login" onclick="testLogin('{{ account.id }}')">🔑 Test Login</button>
+                {% if account.status == 'active' %}
+                <button class="btn btn-sm btn-warning" onclick="pauseAccount('{{ account.id }}')">⏸ Pause</button>
+                {% else %}
+                <button class="btn btn-sm btn-success" onclick="resumeAccount('{{ account.id }}')">▶ Resume</button>
+                {% endif %}
+                <button class="btn btn-sm btn-danger" onclick="deleteAccount('{{ account.id }}')">🗑 Delete</button>
+            </div>
+        </header>
+
+        <!-- Live Status Section -->
+        <div class="live-status-container" id="liveStatus">
+            <!-- Active Episode details -->
+            <div class="active-episode-card">
+                <span class="status-card-label">Currently Active Episode</span>
+                <h3 id="live-episode" class="active-episode-title">—</h3>
+            </div>
+            
+            <!-- 5 key stats grid -->
+            <div class="live-metrics-grid">
+                <div class="live-status-item">
+                    <span class="label">Bot Status</span>
+                    <span class="value badge badge-{{ account.status }}" id="live-status">{{ account.status }}</span>
+                </div>
+                <div class="live-status-item">
+                    <span class="label">Episode Status</span>
+                    <span class="value badge badge-idle" id="live-episode-status">—</span>
+                </div>
+                <div class="live-status-item">
+                    <span class="label">Progress</span>
+                    <span class="value" id="live-progress">—</span>
+                </div>
+                <div class="live-status-item">
+                    <span class="label">Next Post</span>
+                    <span class="value" id="live-next-post" data-target-time="{{ account.scheduler_state.next_post_at.isoformat() if account.scheduler_state and account.scheduler_state.next_post_at else '' }}">—</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Episode Queue -->
+        <section class="section">
+            <div class="section-header">
+                <h2>Episode Queue</h2>
+                <div class="section-actions">
+                    <button class="btn btn-sm btn-secondary" id="btn-sort-toggle" onclick="toggleEpisodeSort()">🔄 Sort: Oldest First</button>
+                    <button class="btn btn-sm btn-primary" onclick="showAddEpisodeModal()">+ Add Episode</button>
+                    <button class="btn btn-sm btn-secondary" onclick="showBulkAddModal()">📋 Bulk Add</button>
+                </div>
+            </div>
+
+            <div class="episode-list" id="episodeList">
+                {% if episodes %}
+                    {% for ep in episodes %}
+                    <div class="episode-item" data-id="{{ ep.id }}" data-status="{{ ep.status }}">
+                        <div class="episode-info">
+                            <div class="episode-position">#{{ ep.position }}</div>
+                            <div class="episode-details">
+                                <span class="episode-source" title="{{ ep.source }}">{{ basename(ep.source) }}</span>
+                                <div class="episode-title-container">
+                                    <span class="episode-title collapsed">{{ ep.title }}</span>
+                                    <span class="view-more-toggle" onclick="toggleTitle(this)" style="display: none;">Show More</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="episode-meta">
+                            <span class="badge badge-{{ ep.status }}">{{ ep.status }}</span>
+                            {% if ep.status != 'done' and ep.clipping_status and ep.clipping_status != 'pending' %}
+                            <span class="badge badge-clip-{{ ep.clipping_status }}">
+                                {% if ep.clipping_status == 'clipping' %}⏳ Clipping...{% elif ep.clipping_status == 'ready' %}✅ Ready{% elif ep.clipping_status == 'failed' %}❌ Clip Failed{% endif %}
+                            </span>
+                            {% endif %}
+                            {% if ep.clip_count %}
+                            <span class="clip-count">{{ ep.clip_count }} clips</span>
+                            {% endif %}
+                        </div>
+                        <div class="episode-schedule-info">
+                            {% if ep.status == 'done' %}
+                            <span class="schedule-done">✅ Completed</span>
+                            {% elif ep.scheduled_start_at %}
+                            <span class="schedule-time" title="Upload starts at {{ ep.scheduled_start_at }}">
+                                📅 <span class="schedule-start-utc" data-utc="{{ ep.scheduled_start_at.isoformat() if ep.scheduled_start_at else '' }}"></span>
+                                {% if ep.estimated_end_at %}
+                                 → <span class="schedule-end-utc" data-utc="{{ ep.estimated_end_at.isoformat() if ep.estimated_end_at else '' }}"></span>
+                                {% endif %}
+                            </span>
+                            {% else %}
+                            <span class="schedule-unset">⏰ Not scheduled</span>
+                            {% endif %}
+                        </div>
+                        <div class="episode-actions">
+                            {% if ep.status not in ['done', 'failed'] %}
+                            <button class="btn btn-xs btn-schedule schedule-btn"
+                                data-account-id="{{ account.id }}"
+                                data-episode-id="{{ ep.id }}"
+                                data-episode-title="{{ ep.title | e }}"
+                                data-scheduled-start="{{ ep.scheduled_start_at.isoformat() if ep.scheduled_start_at else '' }}">📅 Schedule</button>
+                            {% endif %}
+                            {% if ep.status == 'failed' %}
+                            <button class="btn btn-xs btn-success" onclick="retryEpisode('{{ account.id }}', {{ ep.id }})">↻ Retry</button>
+                            {% endif %}
+                            <button class="btn btn-xs btn-danger" onclick="deleteEpisode('{{ account.id }}', {{ ep.id }})">✕</button>
+                            {% if ep.status == 'pending' %}
+                            <button class="btn btn-xs btn-ghost" onclick="skipEpisode('{{ account.id }}', {{ ep.id }})">Skip</button>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="empty-state-sm">
+                        <p>No episodes in queue. Add one to get started!</p>
+                    </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <!-- Posting Settings -->
+        <section class="section">
+            <div class="section-header">
+                <h2>Posting Settings</h2>
+            </div>
+            <div class="form-group" style="max-width: 640px;">
+                <div style="display: flex; justify-content: space-between; align-items: center;">
+                    <label for="pinned-comment">📌 Auto-pinned comment</label>
+                    <button type="button" class="btn btn-ghost btn-xs" onclick="savePinnedComment()" style="box-shadow: none; padding: 0.1rem 0.5rem; font-size: 0.75rem;">💾 Save</button>
+                </div>
+                <textarea id="pinned-comment" rows="5" placeholder="One comment per line — e.g.&#10;Which part was your favorite? 👀 Full episode in bio 🔗&#10;Drop a ❤️ if you want the next part! Full episode in bio 🔗">{{ account.pinned_comment if account.pinned_comment is not none else '' }}</textarea>
+                <small>Posted as a comment on each Reel (after a few seconds) and pinned to the top. Put <strong>one variant per line</strong> — the bot rotates between them at random so it looks natural. Leave empty to disable.</small>
+            </div>
+        </section>
+
+        <!-- Activity Log -->
+        <section class="section">
+            <div class="section-header">
+                <h2>Activity Log</h2>
+                <div class="section-actions">
+                    <button class="btn btn-sm btn-secondary" onclick="clearLogs('{{ account.id }}')">🧹 Clear Logs</button>
+                </div>
+            </div>
+            <div class="log-list" id="logList">
+                <p class="text-muted">Loading...</p>
+            </div>
+        </section>
+    </main>
+</div>
+
+<!-- Add Episode Modal -->
+<div class="modal-overlay" id="addEpisodeModal" style="display:none">
+    <div class="modal">
+        <div class="modal-header">
+            <h2>Add Episode</h2>
+            <button class="modal-close" onclick="hideModal('addEpisodeModal')">&times;</button>
+        </div>
+        <form id="addEpisodeForm" onsubmit="return handleAddEpisode(event, '{{ account.id }}')">
+            <div class="modal-body">
+                <div class="form-group">
+                    <label for="ep-source">Episode Source</label>
+                    <input type="text" id="ep-source" placeholder="URL or local file path" required>
+                    <small>Paste a video URL or a local file path (e.g. D:\anime\ep01.mp4)</small>
+                </div>
+                <div class="form-group">
+                    <div style="display: flex; justify-content: space-between; align-items: center;">
+                        <label for="ep-title">Episode Title</label>
+                        <button type="button" class="btn btn-ghost btn-xs" onclick="saveAsDefaultTitle('ep-title')" style="box-shadow: none; padding: 0.1rem 0.5rem; font-size: 0.75rem;">💾 Save as Default</button>
+                    </div>
+                    <textarea id="ep-title" rows="4" placeholder="e.g. Nobita's Time Machine Adventure 🕐" required>{{ account.default_title or '' }}</textarea>
+                    <small>This text appears as the caption for all clips from this episode. Newlines and formatting are preserved.</small>
+                </div>
+                <div class="form-group">
+                    <label for="ep-schedule">Start Uploading At <span class="optional-label">(optional)</span></label>
+                    <input type="datetime-local" id="ep-schedule">
+                    <small>When to start uploading clips. Leave empty to set later from the queue.</small>
+                </div>
+
+                <!-- Drop zone for local files -->
+                <div class="drop-zone" id="dropZone">
+                    <span class="drop-icon">📁</span>
+                    <p>Or drag & drop a video file here</p>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="hideModal('addEpisodeModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Add to Queue</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Schedule Episode Modal -->
+<div class="modal-overlay" id="scheduleModal" style="display:none">
+    <div class="modal modal-schedule">
+        <div class="modal-header">
+            <h2>📅 Schedule Episode Uploads</h2>
+            <button class="modal-close" onclick="hideModal('scheduleModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <p class="schedule-episode-name" id="scheduleEpisodeName"></p>
+            <div class="form-group">
+                <label for="schedule-start-time">Start Uploading At</label>
+                <input type="datetime-local" id="schedule-start-time" onchange="previewTimeline()">
+                <small>Clips will upload starting at this time with gaps of {{ account.interval_minutes }} min between each.</small>
+            </div>
+
+            <div class="schedule-overlap-warning" id="scheduleOverlapWarning" style="display:none">
+                <span class="warning-icon">⚠️</span>
+                <span id="scheduleOverlapText"></span>
+            </div>
+
+            <!-- Timeline preview -->
+            <div class="timeline-preview" id="timelinePreview" style="display:none">
+                <h4>Upload Timeline Preview</h4>
+                <div class="timeline-container" id="timelineContainer">
+                    <!-- Filled by JS -->
+                </div>
+                <div class="timeline-summary" id="timelineSummary">
+                    <!-- Filled by JS -->
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="hideModal('scheduleModal')">Cancel</button>
+            <button type="button" class="btn btn-primary" id="scheduleConfirmBtn" onclick="confirmSchedule()">Set Schedule</button>
+        </div>
+    </div>
+</div>
+
+<!-- Bulk Add Modal -->
+<div class="modal-overlay" id="bulkAddModal" style="display:none">
+    <div class="modal modal-wide">
+        <div class="modal-header">
+            <h2>Bulk Add Episodes</h2>
+            <button class="modal-close" onclick="hideModal('bulkAddModal')">&times;</button>
+        </div>
+        <form id="bulkAddForm" onsubmit="return handleBulkAddV2(event, '{{ account.id }}')">
+            <div class="modal-body">
+                <!-- Default Title section -->
+                <div class="form-group" style="padding: 1rem; border-radius: var(--radius); background: rgba(0,0,0,0.02); box-shadow: var(--shadow-pressed);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                        <label for="bulk-default-title" style="font-weight: 700;">Default Episode Title</label>
+                        <button type="button" class="btn btn-ghost btn-xs" onclick="saveAsDefaultTitle('bulk-default-title')" style="box-shadow: none; padding: 0.1rem 0.5rem; font-size: 0.75rem;">💾 Save as Default</button>
+                    </div>
+                    <textarea id="bulk-default-title" rows="2" placeholder="reusable caption template">{{ account.default_title or '' }}</textarea>
+                    <small>Used automatically as the starting title/caption for all new bulk files.</small>
+                </div>
+
+                <!-- Drop zone for multiple files -->
+                <div class="drop-zone" id="bulkDropZone">
+                    <span class="drop-icon">📁</span>
+                    <p>Drag & drop multiple video files here, or click to browse</p>
+                </div>
+
+                <!-- File List Table -->
+                <div id="bulkFilesContainer" style="display: none; max-height: 300px; overflow-y: auto; margin-top: 0.5rem;">
+                    <table class="bulk-files-table">
+                        <thead>
+                            <tr>
+                                <th>File Name</th>
+                                <th>Episode Title</th>
+                                <th>Schedule Date & Time</th>
+                                <th style="text-align: center;">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="bulkFilesTableBody">
+                            <!-- Dynamic content -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="hideModal('bulkAddModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary" id="bulkAddSubmitBtn" disabled>Add All</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Account Modal -->
+<div class="modal-overlay" id="addAccountModal" style="display:none">
+    <div class="modal">
+        <div class="modal-header">
+            <h2>Add Instagram Account</h2>
+            <button class="modal-close" onclick="hideModal('addAccountModal')">&times;</button>
+        </div>
+        <form id="addAccountForm" onsubmit="return handleAddAccount(event)">
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="acc-id">Account ID</label>
+                        <input type="text" id="acc-id" placeholder="e.g. naruto_clips" required pattern="[a-z0-9_]+">
+                        <small>Lowercase letters, numbers, underscores only</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="acc-anime">Anime Name</label>
+                        <input type="text" id="acc-anime" placeholder="e.g. Naruto Shippuden" required>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="acc-username">Instagram Username</label>
+                        <input type="text" id="acc-username" placeholder="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="acc-password">Instagram Password</label>
+                        <input type="password" id="acc-password" placeholder="password" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="acc-hashtags">Hashtags (comma-separated)</label>
+                    <input type="text" id="acc-hashtags" placeholder="#anime, #naruto, #otaku">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="hideModal('addAccountModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Account</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Toast container -->
+<div id="toastContainer" class="toast-container"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const CURRENT_ACCOUNT = '{{ account.id }}';
+
+    // Poll status & logs
+    pollAccountStatus(CURRENT_ACCOUNT);
+    loadAccountLogs(CURRENT_ACCOUNT);
+    setInterval(() => pollAccountStatus(CURRENT_ACCOUNT), 10000);
+    setInterval(() => loadAccountLogs(CURRENT_ACCOUNT), 15000);
+
+    // Drag and drop setup
+    setupDropZone('dropZone', 'ep-source');
+    setupBulkDropZone();
+
+    // Format UTC dates in schedule info to local time
+    formatScheduleDates();
+</script>
+{% endblock %}

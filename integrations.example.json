@@ -1,0 +1,28 @@
+{
+  "_comment": "Copy this file to data/integrations.json and fill in your own values. data/ is git-ignored, so your real tokens never get committed. Every section is OPTIONAL — delete the ones you don't use. Set \"enabled\": false to turn the whole episode-publishing pipeline off.",
+
+  "enabled": false,
+  "image_count": 8,
+
+  "drive": {
+    "_comment": "Mirrors the full episode to Google Drive via rclone before clipping. 'remote' is the name of a configured rclone remote; 'folder' is the destination folder.",
+    "remote": "gdrive",
+    "folder": "MyShow"
+  },
+
+  "shortener": {
+    "_comment": "Wraps the Drive link in a monetized short link. Works with any URL-shortener API that accepts ?api=TOKEN&url=... (e.g. shrink.pe, gplinks, etc.).",
+    "api_base": "https://your-shortener.example/api",
+    "token": "YOUR_SHORTENER_API_TOKEN"
+  },
+
+  "telegram": {
+    "_comment": "Posts each full episode to a Telegram channel with Watch/Download buttons. Create a bot via @BotFather and add it as an admin of your channel.",
+    "bot_token": "YOUR_TELEGRAM_BOT_TOKEN",
+    "chat_id": "@your_channel",
+    "album_caption": "🎬 <b>{filename}</b>",
+    "message_template": "📺 <b>{filename}</b> — full episode in HD!\n\n✨ Tap a button below to watch online or download. Enjoy! 👇",
+    "button_watch": "▶️ Watch Now",
+    "button_download": "⬇️ Download"
+  }
+}

@@ -1,0 +1,282 @@
+{% extends "base.html" %}
+{% block title %}Dashboard — AnimeReelBot{% endblock %}
+
+{% block body %}
+<div class="app-layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <span class="logo-icon">⚡</span>
+            <h2>AnimeReelBot</h2>
+        </div>
+
+        <nav class="sidebar-nav">
+            <a href="/dashboard" class="nav-item active" id="nav-overview">
+                <span class="nav-icon">📊</span>
+                <span>Overview</span>
+            </a>
+
+            <div class="nav-section-title">Accounts</div>
+            {% for account in accounts %}
+            <a href="/account/{{ account.id }}" class="nav-item" id="nav-{{ account.id }}">
+                <span class="nav-icon">👤</span>
+                <span>{{ account.anime_name }}</span>
+                <span class="status-dot status-{{ account.status }}"></span>
+            </a>
+            {% endfor %}
+        </nav>
+
+        <div class="sidebar-footer">
+            <button class="btn btn-secondary btn-sm" onclick="showAddAccountModal()">
+                + Add Account
+            </button>
+            <a href="/logout" class="nav-item nav-logout">
+                <span class="nav-icon">🚪</span>
+                <span>Logout</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- Main content -->
+    <main class="main-content">
+        <header class="content-header">
+            <h1>Dashboard Overview</h1>
+            <div class="header-actions">
+                <button class="btn btn-sm btn-secondary" onclick="pauseAllAccounts()" title="Pause every account">⏸ Pause All</button>
+                <button class="btn btn-sm btn-secondary" onclick="resumeAllAccounts()" title="Resume every account">▶ Resume All</button>
+                <button class="btn btn-sm btn-ghost" onclick="showSystemLogs()" title="View live logs">📜 Logs</button>
+                <button class="btn btn-sm btn-ghost" onclick="showIntegrations()" title="Drive + Telegram automation">🔗 Integrations</button>
+                <button class="btn btn-sm btn-ghost" onclick="showSettingsModal()" title="Settings">⚙</button>
+                <span class="refresh-indicator" id="refreshIndicator">●</span>
+                <span class="header-time" id="headerTime"></span>
+            </div>
+        </header>
+
+        <!-- Global status cards -->
+        <div class="status-grid" id="statusGrid">
+            {% if accounts %}
+                {% for account in accounts %}
+                <div class="status-card" data-account="{{ account.id }}">
+                    <div class="status-card-header">
+                        <h3>{{ account.anime_name }}</h3>
+                        <span class="badge badge-{{ account.status }}">{{ account.status }}</span>
+                    </div>
+                    <div class="status-card-body">
+                        <div class="status-info">
+                            <span class="label">Account</span>
+                            <span class="value">@{{ account.username }}</span>
+                        </div>
+                        <div class="status-info" id="status-episode-{{ account.id }}">
+                            <span class="label">Current Episode</span>
+                            <span class="value">—</span>
+                        </div>
+                        <div class="status-info" id="status-progress-{{ account.id }}">
+                            <span class="label">Progress</span>
+                            <span class="value">—</span>
+                        </div>
+                        <div class="status-info" id="status-next-{{ account.id }}">
+                            <span class="label">Next Post</span>
+                            <span class="value" data-target-time="{{ account.scheduler_state.next_post_at.isoformat() if account.scheduler_state and account.scheduler_state.next_post_at else '' }}">—</span>
+                        </div>
+                    </div>
+                    <div class="status-card-footer">
+                        <a href="/account/{{ account.id }}" class="btn btn-sm btn-ghost">Manage →</a>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <div class="empty-state">
+                    <span class="empty-icon">🎬</span>
+                    <h3>No accounts yet</h3>
+                    <p>Add your first Instagram account to get started.</p>
+                    <button class="btn btn-primary" onclick="showAddAccountModal()">
+                        + Add Account
+                    </button>
+                </div>
+            {% endif %}
+        </div>
+    </main>
+</div>
+
+<!-- Add Account Modal -->
+<div class="modal-overlay" id="addAccountModal" style="display:none">
+    <div class="modal">
+        <div class="modal-header">
+            <h2>Add Instagram Account</h2>
+            <button class="modal-close" onclick="hideModal('addAccountModal')">&times;</button>
+        </div>
+        <form id="addAccountForm" onsubmit="return handleAddAccount(event)">
+            <div class="modal-body">
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="acc-id">Account ID</label>
+                        <input type="text" id="acc-id" placeholder="e.g. naruto_clips" required pattern="[a-z0-9_]+">
+                        <small>Lowercase letters, numbers, underscores only</small>
+                    </div>
+                    <div class="form-group">
+                        <label for="acc-anime">Anime Name</label>
+                        <input type="text" id="acc-anime" placeholder="e.g. Naruto Shippuden" required>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="acc-username">Instagram Username</label>
+                        <input type="text" id="acc-username" placeholder="username" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="acc-password">Instagram Password</label>
+                        <input type="password" id="acc-password" placeholder="password" required>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="acc-hashtags">Hashtags (comma-separated)</label>
+                    <input type="text" id="acc-hashtags" placeholder="#anime, #naruto, #otaku">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" onclick="hideModal('addAccountModal')">Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Account</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Settings Modal -->
+<div class="modal-overlay" id="settingsModal" style="display:none">
+    <div class="modal">
+        <div class="modal-header">
+            <h2>Settings</h2>
+            <button class="modal-close" onclick="hideModal('settingsModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="settings-toggle">
+                    <input type="checkbox" id="setting-autostart" onchange="toggleAutostart(this.checked)">
+                    <span>Start AnimeReelBot when I log in</span>
+                </label>
+                <small id="setting-autostart-help">Launches the bot to the system tray automatically at login.</small>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="hideModal('settingsModal')">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Integrations Modal -->
+<div class="modal-overlay" id="integrationsModal" style="display:none">
+    <div class="modal modal-wide">
+        <div class="modal-header">
+            <h2>🔗 Drive + Telegram Automation</h2>
+            <button class="modal-close" onclick="hideModal('integrationsModal')">&times;</button>
+        </div>
+        <div class="modal-body">
+            <div class="form-group">
+                <label class="settings-toggle">
+                    <input type="checkbox" id="intg-enabled">
+                    <span>Enable: on each new episode, upload to Drive → shorten link → post to Telegram (before clipping)</span>
+                </label>
+            </div>
+
+            <h3 class="intg-section">📁 Google Drive (via rclone)</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="intg-drive-remote">rclone remote name</label>
+                    <input type="text" id="intg-drive-remote" placeholder="gdrive">
+                </div>
+                <div class="form-group">
+                    <label for="intg-drive-folder">Drive folder</label>
+                    <input type="text" id="intg-drive-folder" placeholder="Doratoon">
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="testIntegration('drive')">Test Drive</button>
+            <span id="intg-test-drive" class="intg-test"></span>
+
+            <h3 class="intg-section">🔗 Link Shortener (optional)</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="intg-short-base">API base URL</label>
+                    <input type="text" id="intg-short-base" placeholder="https://gplinks.in/api">
+                </div>
+                <div class="form-group">
+                    <label for="intg-short-token">API token</label>
+                    <input type="text" id="intg-short-token" placeholder="your shortener API token">
+                </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="testIntegration('shortener')">Test Shortener</button>
+            <span id="intg-test-shortener" class="intg-test"></span>
+
+            <h3 class="intg-section">✈️ Telegram Channel</h3>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="intg-tg-token">Bot token (@BotFather)</label>
+                    <input type="text" id="intg-tg-token" placeholder="123456:ABC-...">
+                </div>
+                <div class="form-group">
+                    <label for="intg-tg-chat">Channel (@username or -100…)</label>
+                    <input type="text" id="intg-tg-chat" placeholder="@your_channel">
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="intg-tg-msg">Caption
+                    <small>— shown under the photo collage; {filename} {anime} {title} {link}; HTML allowed</small>
+                </label>
+                <textarea id="intg-tg-msg" rows="4" style="width:100%"></textarea>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="intg-btn-watch">“Watch” button label</label>
+                    <input type="text" id="intg-btn-watch" placeholder="▶️ Watch Now">
+                </div>
+                <div class="form-group">
+                    <label for="intg-btn-download">“Download” button label</label>
+                    <input type="text" id="intg-btn-download" placeholder="⬇️ Download">
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="intg-image-count">Images per post (max 10)</label>
+                    <input type="number" id="intg-image-count" min="1" max="10" value="8">
+                </div>
+            </div>
+            <p class="text-muted" style="font-size:0.8rem;margin:0.3rem 0">The photos are combined into one collage image posted with the caption and both buttons attached (both link to the shortened link) — a single, unambiguous message.</p>
+            <button type="button" class="btn btn-sm btn-secondary" onclick="testIntegration('telegram')">Test Telegram</button>
+            <span id="intg-test-telegram" class="intg-test"></span>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="hideModal('integrationsModal')">Close</button>
+            <button type="button" class="btn btn-primary" onclick="saveIntegrations()">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- System Logs Modal -->
+<div class="modal-overlay" id="systemLogsModal" style="display:none">
+    <div class="modal modal-wide">
+        <div class="modal-header">
+            <h2>📜 System Logs</h2>
+            <button class="modal-close" onclick="closeSystemLogs()">&times;</button>
+        </div>
+        <div class="modal-body">
+            <pre id="systemLogsContent" class="log-terminal">Loading…</pre>
+        </div>
+        <div class="modal-footer">
+            <span class="text-muted" style="margin-right:auto; font-size:0.8rem">↻ Auto-refreshing every 2s</span>
+            <button type="button" class="btn btn-secondary" onclick="closeSystemLogs()">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- Toast container -->
+<div id="toastContainer" class="toast-container"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // Start polling status every 10 seconds
+    pollStatus();
+    setInterval(pollStatus, 10000);
+    updateClock();
+    setInterval(updateClock, 1000);
+</script>
+{% endblock %}

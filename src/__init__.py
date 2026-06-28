@@ -1,0 +1,3 @@
+"""
+AnimeReelBot — Source package.
+"""

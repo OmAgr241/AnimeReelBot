@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Login — AnimeReelBot{% endblock %}
+
+{% block body %}
+<div class="login-container">
+    <div class="login-card">
+        <div class="login-header">
+            <div class="login-logo">
+                <span class="logo-icon">⚡</span>
+                <h1>AnimeReelBot</h1>
+            </div>
+            <p class="login-subtitle">Local Instagram Automation</p>
+        </div>
+
+        {% if error %}
+        <div class="alert alert-error">
+            <span class="alert-icon">⚠</span>
+            {{ error }}
+        </div>
+        {% endif %}
+
+        <form method="POST" action="/login" class="login-form">
+            <div class="form-group">
+                <label for="password">Dashboard Password</label>
+                <input type="password" id="password" name="password" placeholder="Enter password" required autofocus>
+            </div>
+            <button type="submit" class="btn btn-primary btn-full">
+                Sign In
+            </button>
+        </form>
+
+        <p class="login-hint">Default password: <code>admin</code></p>
+    </div>
+</div>
+{% endblock %}
