@@ -67,18 +67,20 @@ def process_episode(db: Session, account: Account, episode: Episode) -> bool:
             episode_id=episode.id,
         )
 
-        # --- Publish full episode to Drive + Telegram (optional, best-effort) ---
+        # --- Announce the episode on Telegram (optional, best-effort) ---
+        # Posts screenshots + episode label + a link to watch on ToonStream.
         # Runs before clipping so the full video is still on disk. No-op unless
         # configured in data/integrations.json; never blocks the pipeline.
+        # (The ToonStream episode catalog comes from the scraper now, not the bot.)
         try:
             from src.integrations import publish_episode
             if publish_episode(db, account, episode, video_path):
                 _log_activity(
                     db, account.id, "info",
-                    f"Posted full episode to Telegram: {_clean_title(episode.title)}"
+                    f"Announced episode on Telegram: {_clean_title(episode.title)}"
                 )
         except Exception as e:
-            logger.warning(f"Drive/Telegram publish skipped: {e}")
+            logger.warning(f"Telegram announce skipped: {e}")
 
         # --- Clip ---
         episode.status = "clipping"

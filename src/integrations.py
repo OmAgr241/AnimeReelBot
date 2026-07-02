@@ -1,11 +1,10 @@
 """
-AnimeReelBot — Drive + shortener + Telegram orchestration.
+AnimeReelBot — Telegram announcement orchestration.
 
-When an episode is processed (before clipping), this optionally:
-  1. uploads the full video to Google Drive (rclone) and makes a public link,
-  2. shortens that link with a monetized shortener,
-  3. posts an album of preview frames to a Telegram channel, then a message with
-     two URL buttons ("Watch Now" / "Download") that both point at the link.
+When an episode is processed (before clipping), this optionally posts to a
+Telegram channel: an album of preview screenshots + a caption with the episode
+label (e.g. "S0E33"), a short message, and a link to watch it on the ToonStream
+website. No Google Drive upload — episodes stream on the site now.
 
 Everything is gated behind config (data/integrations.json). If disabled or not
 configured, publish_episode() is a no-op so the pipeline is unaffected.
@@ -22,22 +21,29 @@ from src.config import INTEGRATIONS_FILE
 logger = logging.getLogger("animereelbot.integrations")
 
 _DEFAULT_MESSAGE = (
-    "📺 <b>{filename}</b> — {anime}\n\n"
-    "✨ Full episode in HD! Tap a button below to watch or download 👇"
+    "🎬 <b>{episode_label}</b> · {anime}\n\n"
+    "✨ New full episode — now streaming in HD on ToonStream 👇"
 )
 
 DEFAULT_CONFIG = {
     "enabled": False,
-    "image_count": 8,                       # frames sampled across the episode (collage)
-    "drive": {"remote": "gdrive", "folder": "Doratoon"},
-    "shortener": {"api_base": "", "token": ""},
+    "image_count": 8,                       # preview screenshots sampled across the episode
+    # Where the "watch" link points. link_path supports {season}/{episode}
+    # placeholders (e.g. "/show/doraemon/{season}/{episode}" for a deep link).
+    "site": {
+        "url": "",                          # your site's base URL (set in data/integrations.json)
+        "season": 0,
+        "link_path": "/show/doraemon",       # supports {season}/{episode} for deep links
+        "button_text": "▶️ Watch on ToonStream",
+    },
     "telegram": {
         "bot_token": "",
         "chat_id": "",
-        "message_template": _DEFAULT_MESSAGE,      # caption under the collage
-        "button_watch": "▶️ Watch Now",
-        "button_download": "⬇️ Download",
+        "message_template": _DEFAULT_MESSAGE,      # caption under the screenshots
     },
+    # kept for the dashboard's optional tools; no longer used by publish_episode
+    "drive": {"remote": "gdrive", "folder": "Doratoon"},
+    "shortener": {"api_base": "", "token": ""},
 }
 
 
@@ -78,7 +84,7 @@ def _clean_title(title: str, max_len: int = 120) -> str:
 
 
 def _render(template: str, *, anime: str, title: str, filename: str,
-            link: str, channel: str) -> str:
+            link: str, channel: str, episode_label: str = "", season: str = "") -> str:
     """Fill placeholders. Dynamic text is HTML-escaped; the link is left as-is."""
     return (
         (template or "")
@@ -86,6 +92,8 @@ def _render(template: str, *, anime: str, title: str, filename: str,
         .replace("{title}", html.escape(_clean_title(title)))
         .replace("{filename}", html.escape(filename or ""))
         .replace("{channel}", html.escape(str(channel or "")))
+        .replace("{episode_label}", html.escape(episode_label or ""))
+        .replace("{season}", html.escape(str(season or "")))
         .replace("{link}", link or "")
     )
 
@@ -96,15 +104,13 @@ def _render(template: str, *, anime: str, title: str, filename: str,
 
 def publish_episode(db, account, episode, video_path: Path) -> bool:
     """
-    Upload to Drive, shorten the link, post the album + button message.
+    Post an album of episode screenshots to Telegram with a caption that carries
+    the episode label (e.g. "S0E33"), a short message, and a link to watch it on
+    the ToonStream website. No Google Drive upload.
     Best-effort: returns True on success, False if skipped/failed (never raises).
     """
-    from src.drive import (
-        upload_and_link, is_available as drive_available, remote_exists, DriveError,
-    )
-    from src.shortener import shorten, ShortenerError
     from src.telegram_publisher import (
-        send_photo_with_buttons, send_message_with_buttons, TelegramError,
+        post_album, send_photo_with_buttons, send_message_with_buttons, TelegramError,
     )
     from src.clipper import extract_preview_frames, make_collage
 
@@ -116,69 +122,57 @@ def publish_episode(db, account, episode, video_path: Path) -> bool:
         logger.info(f"Episode {episode.id} already published to Telegram, skipping")
         return False
 
-    remote = cfg["drive"].get("remote", "")
-    folder = cfg["drive"].get("folder", "")
     tg = cfg["telegram"]
-    if not (remote and tg.get("bot_token") and tg.get("chat_id")):
-        logger.info("Integrations enabled but Drive/Telegram not fully configured, skipping")
+    if not (tg.get("bot_token") and tg.get("chat_id")):
+        logger.info("Integrations enabled but Telegram not configured, skipping")
         return False
 
-    if not drive_available():
-        logger.warning("rclone not available — skipping Drive/Telegram publish")
-        return False
-    if not remote_exists(remote):
-        logger.warning(f"rclone remote '{remote}' not configured — skipping publish")
-        return False
+    # Build the episode label (S{season}E{episode}) and the watch link.
+    site = cfg.get("site", {})
+    season = site.get("season", 0)
+    episode_label = f"S{season}E{episode.position}"
+    base = str(site.get("url", "")).rstrip("/")
+    link_path = str(site.get("link_path", "/show/doraemon"))
+    link_path = link_path.replace("{season}", str(season)).replace("{episode}", str(episode.position))
+    site_link = (base + link_path) if base else ""
+    button_text = site.get("button_text", "▶️ Watch on ToonStream")
 
     video_path = Path(video_path)
     frames = []
     try:
-        # 1. Preview frames for the album
         frames = extract_preview_frames(video_path, count=int(cfg.get("image_count", 8)))
 
-        # 2. Upload video + public link
-        dest_name = f"{account.id}_ep{episode.id}_{video_path.stem}{video_path.suffix}"
-        drive_link = upload_and_link(video_path, remote, folder, dest_name=dest_name)
-        episode.drive_link = drive_link
-
-        # 3. Shorten (optional — fall back to the raw Drive link)
-        link = drive_link
-        sh = cfg.get("shortener", {})
-        if sh.get("api_base") and sh.get("token"):
-            try:
-                link = shorten(drive_link, sh["api_base"], sh["token"])
-                episode.short_link = link
-            except ShortenerError as e:
-                logger.warning(f"Shortener failed, using raw Drive link: {e}")
-
-        # 4. Telegram: ONE message = collage of all frames + caption + buttons.
-        # (Albums can't carry inline buttons, and two separate messages would be
-        # ambiguous about which photos go with which link, so we use a collage.)
         ctx = dict(
             anime=account.anime_name,
             title=episode.title,
             filename=Path(episode.source).stem,
-            link=link,
+            link=site_link,
             channel=tg.get("chat_id", ""),
+            episode_label=episode_label,
+            season=season,
         )
         caption = _render(tg.get("message_template") or _DEFAULT_MESSAGE, **ctx)
-        buttons = [
-            (tg.get("button_watch", "▶️ Watch Now"), link),
-            (tg.get("button_download", "⬇️ Download"), link),
-        ]
+        buttons = [(button_text, site_link)] if site_link else []
+
+        # A collage of the screenshots as ONE image lets us attach the "Watch"
+        # button (Telegram albums can't carry inline buttons).
         collage = make_collage(frames) if frames else None
-        if collage:
+        if collage and buttons:
             send_photo_with_buttons(tg["bot_token"], tg["chat_id"], collage, caption, buttons)
-        else:
+        elif buttons:
             send_message_with_buttons(tg["bot_token"], tg["chat_id"], caption, buttons)
+        elif collage:
+            post_album(tg["bot_token"], tg["chat_id"], [collage], caption)
+        else:
+            post_album(tg["bot_token"], tg["chat_id"], [], caption)  # text-only fallback
 
         episode.tg_published_at = datetime.utcnow()
         db.commit()
-        logger.info(f"Published episode {episode.id} to Telegram")
+        logger.info(f"Announced episode {episode.id} ({episode_label}) to Telegram")
         return True
 
-    except (DriveError, TelegramError) as e:
-        logger.error(f"Publish failed for episode {episode.id}: {e}")
+    except TelegramError as e:
+        logger.error(f"Telegram announce failed for episode {episode.id}: {e}")
         db.rollback()
         return False
     except Exception as e:
